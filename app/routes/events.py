@@ -10,11 +10,13 @@ import re
 from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request
+from flask_jwt_extended import jwt_required
 from sqlalchemy import or_
 
 from app.errors import ApiError
 from app.extensions import db
 from app.models import Club, Event, University
+from app.permissions import current_user, require_event_manager
 
 events_bp = Blueprint("events", __name__, url_prefix="/api/events")
 
@@ -244,20 +246,24 @@ def get_event(event_id):
 
 
 @events_bp.post("")
+@jwt_required()
 def create_event():
+    user = current_user()
     clean, errors = _validate(_body())
     if errors:
         raise ApiError(400, FIX_FIELDS, errors)
 
-    event = Event(**clean)
+    event = Event(created_by=user.id, **clean)
     db.session.add(event)
     db.session.commit()
     return jsonify(event.to_dict()), 201
 
 
 @events_bp.patch("/<int:event_id>")
+@jwt_required()
 def update_event(event_id):
     event = _get_event(event_id)
+    require_event_manager(event)
     clean, errors = _validate(_body(), event)
     if errors:
         raise ApiError(400, FIX_FIELDS, errors)
@@ -269,8 +275,10 @@ def update_event(event_id):
 
 
 @events_bp.delete("/<int:event_id>")
+@jwt_required()
 def delete_event(event_id):
     event = _get_event(event_id)
+    require_event_manager(event)
     db.session.delete(event)
     db.session.commit()
     return "", 204

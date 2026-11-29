@@ -9,11 +9,13 @@ DELETE /api/clubs/<id>          204, or 409 while the club still has events
 import re
 
 from flask import Blueprint, jsonify, request
+from flask_jwt_extended import jwt_required
 from sqlalchemy import func
 
 from app.errors import ApiError
 from app.extensions import db
 from app.models import Club, Event, University
+from app.permissions import current_user, require_club_owner
 
 clubs_bp = Blueprint("clubs", __name__, url_prefix="/api/clubs")
 
@@ -148,20 +150,24 @@ def get_club(club_id):
 
 
 @clubs_bp.post("")
+@jwt_required()
 def create_club():
+    user = current_user()
     clean, errors = _validate(_body())
     if errors:
         raise ApiError(400, FIX_FIELDS, errors)
 
-    club = Club(**{field: clean.get(field) for field in FIELDS})
+    club = Club(owner_id=user.id, **{field: clean.get(field) for field in FIELDS})
     db.session.add(club)
     db.session.commit()
     return jsonify(club.to_dict()), 201
 
 
 @clubs_bp.patch("/<int:club_id>")
+@jwt_required()
 def update_club(club_id):
     club = _get_club(club_id)
+    require_club_owner(club)
     clean, errors = _validate(_body(), club)
     if errors:
         raise ApiError(400, FIX_FIELDS, errors)
@@ -173,8 +179,10 @@ def update_club(club_id):
 
 
 @clubs_bp.delete("/<int:club_id>")
+@jwt_required()
 def delete_club(club_id):
     club = _get_club(club_id)
+    require_club_owner(club)
     if db.session.query(Event.id).filter(Event.club_id == club.id).first():
         raise ApiError(409, "Club still has events.")
 

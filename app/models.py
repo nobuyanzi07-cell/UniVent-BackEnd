@@ -40,6 +40,9 @@ class Club(db.Model):
     description = db.Column(db.Text, nullable=False)
     contact_email = db.Column(db.String(255))
     logo_url = db.Column(db.String(500))
+    owner_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", name="fk_clubs_owner_id"), index=True
+    )
     created_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
 
     university = db.relationship("University", back_populates="clubs")
@@ -54,6 +57,7 @@ class Club(db.Model):
             "description": self.description,
             "contact_email": self.contact_email,
             "logo_url": self.logo_url,
+            "owner_id": self.owner_id,
             "created_at": _stamp(self.created_at),
         }
         if include_events:
@@ -80,6 +84,9 @@ class Event(db.Model):
     image_url = db.Column(db.String(500))
     price_kes = db.Column(db.Integer, nullable=False, default=0)
     capacity = db.Column(db.Integer)
+    created_by = db.Column(
+        db.Integer, db.ForeignKey("users.id", name="fk_events_created_by"), index=True
+    )
     club_id = db.Column(db.Integer, db.ForeignKey("clubs.id"), nullable=False, index=True)
     university_id = db.Column(
         db.Integer, db.ForeignKey("universities.id"), nullable=False, index=True
@@ -106,6 +113,7 @@ class Event(db.Model):
             "capacity": self.capacity,
             "club_id": self.club_id,
             "university_id": self.university_id,
+            "created_by": self.created_by,
             "created_at": _stamp(self.created_at),
         }
         if include_club:
