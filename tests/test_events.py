@@ -11,16 +11,65 @@ def _future(days=30, hour=18):
     return day.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
+def _get_or_create(model, defaults=None, **keys):
+    """Reuse a row the shared test setup may already have created."""
+    row = model.query.filter_by(**keys).first()
+    if row is None:
+        row = model(**keys, **(defaults or {}))
+        db.session.add(row)
+        db.session.flush()
+    return row
+
+
+def _get_or_create(model, defaults=None, **keys):
+    """Reuse a row the shared test setup may already have created."""
+    row = model.query.filter_by(**keys).first()
+    if row is None:
+        row = model(**keys, **(defaults or {}))
+        db.session.add(row)
+        db.session.flush()
+    return row
+
+
+def _get_or_create(model, defaults=None, **keys):
+    """Reuse a row the shared test setup may already have created."""
+    row = model.query.filter_by(**keys).first()
+    if row is None:
+        row = model(**keys, **(defaults or {}))
+        db.session.add(row)
+        db.session.flush()
+    return row
+
+
+def _get_or_create(model, defaults=None, **keys):
+    """Reuse a row the shared test setup may already have created."""
+    row = model.query.filter_by(**keys).first()
+    if row is None:
+        row = model(**keys, **(defaults or {}))
+        db.session.add(row)
+        db.session.flush()
+    return row
+
+
 @pytest.fixture()
 def setup(app):
     """Two universities, a club at each, and ids to use in requests."""
-    strath = University(name="Strathmore University", short_name="SU")
-    ku = University(name="Kenyatta University", short_name="KU")
-    db.session.add_all([strath, ku])
-    db.session.flush()
-    tech = Club(name="Tech Society", university_id=strath.id, description="Code.")
-    choir = Club(name="KU Choir", university_id=ku.id, description="Sing.")
-    db.session.add_all([tech, choir])
+    strath = _get_or_create(
+        University, {"short_name": "SU"}, name="Strathmore University"
+    )
+    ku = _get_or_create(University, {"short_name": "KU"}, name="Kenyatta University")
+    tech = _get_or_create(
+        Club,
+        {"description": "Code."},
+        name="Events Test Tech Society",
+        university_id=strath.id,
+    )
+    choir = _get_or_create(
+        Club,
+        {"description": "Sing."},
+        name="Events Test Choir",
+        university_id=ku.id,
+    )
     db.session.commit()
     return {"strath": strath.id, "ku": ku.id, "tech": tech.id, "choir": choir.id}
 
@@ -73,7 +122,7 @@ def test_create_event(client, setup):
     body = res.get_json()
     assert body["title"] == "Hack Night"
     assert body["price_kes"] == 0
-    assert body["club"]["name"] == "Tech Society"
+    assert body["club"]["name"] == "Events Test Tech Society"
     assert body["university"]["name"] == "Strathmore University"
     assert body["university_id"] == setup["strath"]
     assert client.get(f"/api/events/{body['id']}").status_code == 200
