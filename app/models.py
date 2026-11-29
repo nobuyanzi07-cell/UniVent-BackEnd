@@ -121,6 +121,7 @@ class Event(db.Model):
                 "id": self.club.id,
                 "name": self.club.name,
                 "logo_url": self.club.logo_url,
+                "owner_id": self.club.owner_id,
             }
             data["university"] = self.university.to_dict()
         return data
