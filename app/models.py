@@ -127,11 +127,23 @@ class Event(db.Model):
 
 
 class SavedEvent(db.Model):
-    __tablename__ = "saved_events"
+    __tablename__ = "user_saved_events"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "event_id", name="uq_user_saved_event"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", name="fk_saved_user_id"),
+        nullable=False,
+        index=True,
+    )
     event_id = db.Column(
-        db.Integer, db.ForeignKey("events.id"), nullable=False, unique=True
+        db.Integer,
+        db.ForeignKey("events.id", name="fk_saved_event_id"),
+        nullable=False,
+        index=True,
     )
     created_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
 
