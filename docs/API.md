@@ -211,6 +211,8 @@ A club that has events can't move to another university, because an event's univ
 
 `204 No Content`. `404` if not found. `409` `Club still has events.` while the club has any events.
 
+> **Times.** `start_at` is Nairobi local time (EAT, UTC+3), sent as `YYYY-MM-DDTHH:MM:SSZ`. The `Z` is a formatting quirk, not UTC. Display the value as-is and don't parse it as a UTC `Date`, or times will shift by 3 hours.
+
 ---
 
 ## Events
@@ -246,7 +248,7 @@ This is `Event.to_dict()`:
 | `title` | string | Required, up to 200 characters |
 | `category` | string | Required: `Academic`, `Arts`, `Business`, `Career`, `Community`, `Music`, `Social`, `Sports`, `Tech` |
 | `description` | string | Required |
-| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine), or `YYYY-MM-DD` for midnight. Must be today or later. An existing event may keep a past date while its other fields are edited. |
+| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine), or `YYYY-MM-DD` for midnight. Nairobi time (EAT, UTC+3). Must be today or later. An existing event may keep a past date while its other fields are edited. |
 | `venue` | string | Required, up to 200 characters |
 | `city` | string | Required, up to 100 characters |
 | `price_kes` | integer | Optional, default `0` (free), whole number ≥ 0 |
