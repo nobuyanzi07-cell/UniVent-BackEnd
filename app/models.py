@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .extensions import db
 
@@ -134,4 +135,33 @@ class SavedEvent(db.Model):
             "event_id": self.event_id,
             "created_at": _stamp(self.created_at),
             "event": self.event.to_dict(),
+        }
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    email = db.Column(db.String(255), nullable=False, unique=True, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    university_id = db.Column(db.Integer, db.ForeignKey("universities.id"), index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=_utcnow)
+
+    university = db.relationship("University")
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    def to_dict(self):
+        # Never include password_hash here.
+        return {
+            "id": self.id,
+            "name": self.name,
+            "email": self.email,
+            "university_id": self.university_id,
+            "university": self.university.name if self.university else None,
+            "created_at": _stamp(self.created_at),
         }
