@@ -11,6 +11,8 @@ def _database_url(default):
     url = os.getenv("DATABASE_URL", default)
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
+    if url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
     return url
 
 
