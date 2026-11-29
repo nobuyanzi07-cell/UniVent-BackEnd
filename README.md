@@ -1,94 +1,103 @@
-# UniVent-BackEnd
+# UniVent API
 
-Flask REST API and PostgreSQL database for UniVent, Phase 2. It replaces the Ticketmaster API with full CRUD on two related resources: **Clubs** and **Events**. A club belongs to one university and has many events; an event's university must match its club's.
+Flask + PostgreSQL REST API for **UniVent**, a campus events app for Nairobi universities.
+Students browse events and clubs, log in, save events, and club organisers manage their own content.
 
-Frontend: [UniVent-FrontEnd](https://github.com/nobuyanzi07-cell/UniVent-FrontEnd)
-API reference: [`docs/API.md`](docs/API.md)
-Project structure and how to add a model or blueprint: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)
+- **Live API:** https://univent-api.onrender.com (`/api/health`)
+- **Live app:** https://uni-vent-front-end.vercel.app/
+- **Frontend repo:** https://github.com/nobuyanzi07-cell/UniVent-FrontEnd
 
-## Setup
+> The free Render service sleeps when idle, so the first request can take about 30 seconds.
 
-You need Python 3.11+. PostgreSQL is optional locally: SQLite works with no setup.
+## Features
+
+- Accounts with **JWT authentication**: register, log in, `/api/auth/me`. Passwords are hashed.
+- Four resources: **universities**, **clubs**, **events**, and **saved events**.
+- **User-owned data and access control**
+  - Anyone can read universities, clubs and events.
+  - Creating a club or event requires login. The creator is recorded as the owner.
+  - Only a club's owner can edit or delete the club.
+  - Only an event's creator, or the owner of its club, can edit or delete the event.
+  - Saved events are private to each user (`/api/me/saved`).
+- Validation errors in one JSON shape, with per-field messages.
+- Event search and filters (`q`, `university`, `club_id`).
+- 100+ automated tests with pytest.
+
+## Data model
+
+University 1──* Club 1──* Event
+User ──1 University (optional)
+User 1── Club (owner_id)
+User 1──* Event (created_by)
+User 1──* SavedEvent *──1 Event (unique per user + event)
+
+
+## Authentication
+
+Token-based (JWT, Flask-JWT-Extended). The frontend (Vercel) and API (Render) run on different
+domains, where session cookies would be blocked as third-party cookies; a bearer token works across them.
+
+1. `POST /api/auth/register` or `POST /api/auth/login` returns `{ "token": "...", "user": {...} }`.
+2. Send the token on protected requests: `Authorization: Bearer <token>`.
+3. Tokens expire after 7 days. A missing, invalid or expired token returns `401`; acting on someone else's data returns `403`.
+
+| Access | Routes |
+| --- | --- |
+| Public | `GET` events, clubs, universities · `POST /api/auth/register` · `POST /api/auth/login` |
+| Login required | `GET /api/auth/me` · `POST` clubs and events · `/api/me/saved` |
+| Owner only | `PATCH` / `DELETE` on a club (its owner), and on an event (its creator or its club's owner) |
+
+Full request and response examples are in [`docs/API.md`](docs/API.md).
+
+## Run it locally
+
+Requires Python 3.12.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+git clone https://github.com/nobuyanzi07-cell/UniVent-BackEnd.git
+cd UniVent-BackEnd
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env               # Windows: copy .env.example .env
-python seed.py                     # creates the tables, then adds universities, clubs and events
-flask --app wsgi run --port 5000
+
+cp .env.example .env            # or create .env as described below
+flask --app wsgi db upgrade     # create the tables
+python seed.py                  # add universities, clubs and events
+flask --app wsgi run            # http://localhost:5000
 ```
 
-Check it: http://localhost:5000/api/health should return `{"status": "ok", "database": "ok"}`.
+`.env` (all optional locally):
 
-Then start the frontend (`npm run dev` in UniVent-FrontEnd). Vite forwards `/api` to port 5000.
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `SECRET_KEY` | Signing key | dev-only value |
+| `JWT_SECRET_KEY` | Token signing key | `SECRET_KEY` |
+| `DATABASE_URL` | PostgreSQL URL | local SQLite file |
+| `FRONTEND_URLS` | Allowed CORS origins, comma-separated | `http://localhost:5173` |
+| `TICKETMASTER_API_KEY` | Featured events feed | empty |
 
-Run the tests:
+## Tests
 
 ```bash
-pytest -q
+python -m pytest -q
 ```
 
-## Environment variables
+## Deploy
 
-### Backend (`.env` in this repo)
+`render.yaml` is a Render Blueprint: a web service plus a Postgres database. The build runs
+`pip install`, `flask db upgrade` and `python seed.py`; the start command is `gunicorn wsgi:app`.
+Set `FRONTEND_URLS` to the deployed frontend origin(s).
 
-| Variable | Required | Example | Description |
-| --- | --- | --- | --- |
-| `FLASK_ENV` | No | `development` | `development`, `testing` or `production` |
-| `SECRET_KEY` | Production | `change-me` | Flask secret key (Render generates one) |
-| `DATABASE_URL` | No | `postgresql://postgres:password@localhost:5432/univent` | Defaults to `sqlite:///univent.db`. Render's `postgres://` URLs are converted automatically. |
-| `FRONTEND_URLS` | Production | `http://localhost:5173,https://univent.vercel.app` | Origins allowed by CORS, comma-separated, no trailing slash. Defaults to `http://localhost:5173`. |
-| `TICKETMASTER_API_KEY` | No | | Only for the optional `/api/featured` endpoint |
+## Project layout
 
-### Frontend (`.env` in UniVent-FrontEnd)
+app/
+init.py app factory
+config.py settings from environment variables
+models.py University, Club, Event, User, SavedEvent
+permissions.py who may change what
+errors.py one JSON error shape
+routes/ auth, clubs, events, universities, saved, featured, health
+migrations/ Alembic migrations
+tests/ pytest suite
+docs/API.md endpoint reference
 
-| Variable | Required | Example | Description |
-| --- | --- | --- | --- |
-| `VITE_API_URL` | Production only | `https://univent-api.onrender.com` | This API's URL. Leave empty locally. |
-| `VITE_USE_MOCK` | No | `false` | `true` uses built-in mock data instead of the API |
-
-Never commit `.env` files.
-
-## API endpoints
-
-Request and response examples for each one are in [`docs/API.md`](docs/API.md).
-
-| Method | Endpoint | Success | Errors | Status |
-| --- | --- | --- | --- | --- |
-| GET | `/api/health` | 200 | 503 | Built |
-| GET | `/api/universities` | 200 list | | Built |
-| GET | `/api/clubs?university=` | 200 list | | Built |
-| GET | `/api/clubs/<id>` | 200 club + events | 404 | Built |
-| POST | `/api/clubs` | 201 club | 400 | Built |
-| PATCH | `/api/clubs/<id>` | 200 club | 400, 404 | Built |
-| DELETE | `/api/clubs/<id>` | 204 | 404, 409 | Built |
-| GET | `/api/events?q=&university=&club_id=` | 200 list | | Planned (P2-04) |
-| GET | `/api/events/<id>` | 200 event | 404 | Planned (P2-04) |
-| POST | `/api/events` | 201 event | 400 | Planned (P2-04) |
-| PATCH | `/api/events/<id>` | 200 event | 400, 404 | Planned (P2-04) |
-| DELETE | `/api/events/<id>` | 204 | 404 | Planned (P2-04) |
-| GET | `/api/featured?city=&country=&size=` | 200 | 400, 503 | Built (optional) |
-
-Errors always look like:
-
-```json
-{ "error": { "status": 400, "message": "Please fix the highlighted fields.", "fields": { "name": "Name is required." } } }
-```
-
-## Frontend routes that call the API
-
-| Path | Page | API calls |
-| --- | --- | --- |
-| `/` | Browse events | `GET /api/events` |
-| `/events/:id` | Event details | `GET /api/events/:id`, `DELETE /api/events/:id` |
-| `/clubs` | Clubs list | `GET /api/clubs` |
-| `/clubs/:id` | Club details | `GET /api/clubs/:id`, `GET /api/events?club_id=` |
-| `/clubs/new` | Create club | `GET /api/universities`, `POST /api/clubs` |
-| `/clubs/:id/edit` | Edit club | `GET /api/clubs/:id`, `GET /api/universities`, `PATCH /api/clubs/:id` |
-| `/create` | Create event | `GET /api/universities`, `GET /api/clubs?university=`, `POST /api/events` |
-| `/saved` | Saved events | none (stored in the browser) |
-
-## Deployment
-
-`render.yaml` defines the web service (`gunicorn wsgi:app`, health check `/api/health`) and a free PostgreSQL database. On Render: **New → Blueprint →** pick this repo, then set `FRONTEND_URLS` in the dashboard.
+EOF
