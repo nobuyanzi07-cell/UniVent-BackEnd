@@ -11,7 +11,7 @@ The Flask REST API behind the UniVent React app.
 | [Health](#health) | `GET /api/health` | Built |
 | [Universities](#universities) | `GET /api/universities` | Built |
 | [Clubs](#clubs) | `GET`, `POST`, `PATCH`, `DELETE /api/clubs` | Built |
-| [Events](#events) | `GET`, `POST`, `PATCH`, `DELETE /api/events` | Planned (P2-04). This section is the contract. |
+| [Events](#events) | `GET`, `POST`, `PATCH`, `DELETE /api/events` | Built |
 | [Featured](#featured-optional) | `GET /api/featured` | Built, optional |
 
 ---
@@ -215,7 +215,7 @@ A club that has events can't move to another university, because an event's univ
 
 ## Events
 
-> **Status: planned (P2-04).** The `Event` model exists in `app/models.py`, but the routes don't yet. This section is the contract the frontend is built against (`src/services/eventsApi.js`). Keep the field names and the error keys when building the routes.
+> **Status: built** (`app/routes/events.py`). The frontend uses it through `src/services/eventsApi.js`.
 
 ### Event object
 
@@ -244,16 +244,16 @@ This is `Event.to_dict()`:
 | Field | Type | Rules |
 | --- | --- | --- |
 | `title` | string | Required, up to 200 characters |
-| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine). |
+| `category` | string | Required: `Academic`, `Arts`, `Business`, `Career`, `Community`, `Music`, `Social`, `Sports`, `Tech` |
+| `description` | string | Required |
+| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine), or `YYYY-MM-DD` for midnight. Must be today or later. An existing event may keep a past date while its other fields are edited. |
 | `venue` | string | Required, up to 200 characters |
+| `city` | string | Required, up to 100 characters |
+| `price_kes` | integer | Optional, default `0` (free), whole number ≥ 0 |
+| `capacity` | integer or null | Optional, whole number ≥ 0 |
+| `image_url` | string or null | Optional, `http(s)://` URL |
 | `club_id` | integer | Required, an existing club |
 | `university` / `university_id` | string / integer | Optional; the event takes its club's university. If sent, it must be the club's university, otherwise `400` under `club_id`. |
-| `category` | string or null | Optional, up to 50 characters. Seed data uses `Tech`, `Arts`, `Business`, `Music`, `Sports`. |
-| `description` | string or null | Optional |
-| `city` | string or null | Optional, up to 100 characters |
-| `price_kes` | integer | Optional, default `0` (free), must be ≥ 0 |
-| `capacity` | integer or null | Optional, must be ≥ 0 |
-| `image_url` | string or null | Optional, `http(s)://` URL |
 
 ### GET /api/events
 
@@ -301,8 +301,8 @@ What the Create Event form sends:
     "message": "Please fix the highlighted fields.",
     "fields": {
       "title": "Title is required.",
-      "start_at": "Enter a valid date and time.",
-      "club_id": "This club is at a different university."
+      "start_at": "Date must be today or later.",
+      "club_id": "This club belongs to Kenyatta University, not Strathmore University."
     }
   }
 }
