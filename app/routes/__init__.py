@@ -3,6 +3,7 @@ from .clubs import clubs_bp
 from .events import events_bp
 from .featured import featured_bp
 from .health import health_bp
+from .saved import saved_bp
 from .universities import universities_bp
 
 ALL_BLUEPRINTS = [
@@ -12,4 +13,5 @@ ALL_BLUEPRINTS = [
     clubs_bp,
     universities_bp,
     events_bp,
+    saved_bp,
 ]
