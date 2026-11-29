@@ -1,49 +1,118 @@
 # UniVent API
 
-Base URL: `http://localhost:5000` locally. All requests and responses are JSON. Field names are `snake_case`.
+The Flask REST API behind the UniVent React app.
+
+- **Base URL:** `http://localhost:5000` locally. In production, the Render URL (the frontend's `VITE_API_URL`).
+- **Format:** JSON in and out. Field names are `snake_case`.
+- **Timestamps:** `YYYY-MM-DDTHH:MM:SSZ`, e.g. `2026-12-08T09:00:00Z`. Event times are Nairobi wall-clock time (the `Z` is added on output; the frontend reads the text as is).
+
+| Resource | Endpoints | Status |
+| --- | --- | --- |
+| [Health](#health) | `GET /api/health` | Built |
+| [Universities](#universities) | `GET /api/universities` | Built |
+| [Clubs](#clubs) | `GET`, `POST`, `PATCH`, `DELETE /api/clubs` | Built |
+| [Events](#events) | `GET`, `POST`, `PATCH`, `DELETE /api/events` | Planned (P2-04). This section is the contract. |
+| [Featured](#featured-optional) | `GET /api/featured` | Built, optional |
+
+---
 
 ## Errors
 
-Every error uses the same shape, so the frontend can show messages next to form fields.
+Every error has the same shape (`app/errors.py`):
 
-| Status | When | Body |
+```json
+{
+  "error": {
+    "status": 400,
+    "message": "Please fix the highlighted fields.",
+    "fields": {
+      "contact_email": "Enter a valid email address.",
+      "description": "Description is required.",
+      "university": "Choose a supported university."
+    }
+  }
+}
+```
+
+- `fields` is only present on validation errors. Each key is the **request field name**, so the frontend can show the message next to that input.
+- Raise errors with `ApiError(status, message, fields)`; don't build error JSON by hand.
+
+| Status | When | Example `message` |
 | --- | --- | --- |
-| 400 | Validation failed | `{ "errors": { "name": "Name is required." } }` |
-| 404 | Resource not found | `{ "error": "Club not found." }` |
-| 409 | Conflict (e.g. deleting a club that still has events) | `{ "error": "Club still has events." }` |
-| 500 | Unexpected server error | `{ "error": "Internal server error." }` |
+| 400 | Validation failed (with `fields`) | `Please fix the highlighted fields.` |
+| 400 | Body is not a JSON object | `Request body must be a JSON object.` |
+| 404 | Unknown id or route | `Club not found.` |
+| 409 | Conflict | `Club still has events.` |
+| 500 | Unexpected server error | `Something went wrong on the server.` |
+| 503 | Database down (`/api/health`) or Ticketmaster unavailable (`/api/featured`) | |
 
-Keys inside `errors` must be the request field names (`start_date`, `club_id`, ...). Put errors that aren't about one field under `"error"`.
+---
+
+## Health
+
+### GET /api/health
+
+```json
+{ "status": "ok", "database": "ok" }
+```
+
+`503` with `{"status": "degraded", "database": "unavailable"}` if the database can't be reached. Render uses this as its health check.
+
+---
 
 ## Universities
 
-`university` must be one of the names in the frontend's `src/constants/universities.js` (from the CUE list of accredited universities), spelled exactly the same.
+Reference data, created by `seed.py` from `app/constants.py`. There are no write endpoints.
+
+### University object
+
+```json
+{ "id": 3, "name": "Kenyatta University", "short_name": "KU" }
+```
+
+### GET /api/universities
+
+All universities, sorted by name. The frontend uses this to fill the University dropdowns.
+
+`200 OK`
+
+```json
+[
+  { "id": 4, "name": "Jomo Kenyatta University of Agriculture and Technology", "short_name": "JKUAT" },
+  { "id": 3, "name": "Kenyatta University", "short_name": "KU" }
+]
+```
 
 ---
 
 ## Clubs
 
+`app/routes/clubs.py`. A club belongs to one university and has many events.
+
 ### Club object
 
 ```json
 {
-  "id": 1,
-  "name": "Strathmore Tech Society",
-  "university": "Strathmore University",
-  "description": "Workshops, hackathons and tech talks.",
-  "contact_email": "tech@strathmore.edu",
-  "logo_url": "https://example.com/logo.png",
-  "created_at": "2026-11-20T10:15:00Z"
+  "id": 5,
+  "name": "KU Tech Club",
+  "university": "Kenyatta University",
+  "university_id": 3,
+  "description": "Coding, hackathons and tech talks.",
+  "contact_email": "tech@ku.example",
+  "logo_url": null,
+  "created_at": "2026-11-29T17:15:00Z"
 }
 ```
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `name` | string | Required, 1–100 characters, unique within a university |
-| `university` | string | Required, one of the supported universities |
+| `name` | string | Required, up to 100 characters. Unique within a university (not case-sensitive). |
+| `university` / `university_id` | string / integer | Required. Send **either** the university's name (`university`) **or** its id (`university_id`). Errors for both come back under `university`. |
 | `description` | string | Required |
-| `contact_email` | string or null | Optional, valid email |
-| `logo_url` | string or null | Optional, `http(s)://` URL |
+| `contact_email` | string or null | Optional, must look like an email |
+| `logo_url` | string or null | Optional, must start with `http://` or `https://` |
+
+Responses always include both `university` (the name) and `university_id`.
 
 ### GET /api/clubs
 
@@ -51,86 +120,140 @@ List clubs, sorted by name.
 
 | Query | Description |
 | --- | --- |
-| `university` | Only clubs at this university (exact match) |
+| `university` | Only clubs at this university. Accepts the **name** or the **id**. |
 
 ```http
-GET /api/clubs?university=Strathmore%20University
+GET /api/clubs?university=Kenyatta%20University
+GET /api/clubs?university=3
 ```
 
 `200 OK`: an array of club objects.
 
 ### GET /api/clubs/&lt;id&gt;
 
-`200 OK`: a club object. `404` if it does not exist.
+`200 OK`: the club object plus its events (without the nested `club` and `university` objects):
+
+```json
+{
+  "id": 5,
+  "name": "KU Tech Club",
+  "university": "Kenyatta University",
+  "university_id": 3,
+  "description": "Coding, hackathons and tech talks.",
+  "contact_email": "tech@ku.example",
+  "logo_url": null,
+  "created_at": "2026-11-29T17:15:00Z",
+  "events": [
+    {
+      "id": 5,
+      "title": "KU Hackathon 2026",
+      "category": "Tech",
+      "description": "A 24-hour hackathon to build a solution for a campus problem.",
+      "start_at": "2026-12-08T09:00:00Z",
+      "venue": "KU Main Auditorium",
+      "city": "Nairobi",
+      "image_url": null,
+      "price_kes": 0,
+      "capacity": 150,
+      "club_id": 5,
+      "university_id": 3,
+      "created_at": "2026-11-29T17:15:00Z"
+    }
+  ]
+}
+```
+
+`404` `Club not found.`
 
 ### POST /api/clubs
 
 ```json
 {
-  "name": "Strathmore Tech Society",
-  "university": "Strathmore University",
-  "description": "Workshops, hackathons and tech talks.",
-  "contact_email": "tech@strathmore.edu",
+  "name": "KU Chess Club",
+  "university": "Kenyatta University",
+  "description": "Weekly chess.",
+  "contact_email": null,
   "logo_url": null
 }
 ```
 
 `201 Created`: the new club object.
 
-`400 Bad Request`:
+`400` example (duplicate name, unknown university):
 
 ```json
-{ "errors": { "name": "Name is required.", "contact_email": "Enter a valid email address." } }
+{
+  "error": {
+    "status": 400,
+    "message": "Please fix the highlighted fields.",
+    "fields": {
+      "name": "A club with this name already exists at this university.",
+      "university": "Choose a supported university."
+    }
+  }
+}
 ```
 
 ### PATCH /api/clubs/&lt;id&gt;
 
-Send only the fields to change. Same rules as POST.
+Send only the fields to change; the same rules as POST apply to the fields you send.
 
-`200 OK`: the updated club. `400` with field errors, `404` if not found.
+A club that has events can't move to another university, because an event's university must match its club's:
+
+```json
+{ "error": { "status": 400, "message": "Please fix the highlighted fields.",
+  "fields": { "university": "Move or delete this club's events before changing its university." } } }
+```
+
+`200 OK`: the updated club. `400` with `fields`. `404` if not found.
 
 ### DELETE /api/clubs/&lt;id&gt;
 
-`204 No Content`. `404` if not found, `409` if the club still has events.
+`204 No Content`. `404` if not found. `409` `Club still has events.` while the club has any events.
 
 ---
 
 ## Events
 
+> **Status: planned (P2-04).** The `Event` model exists in `app/models.py`, but the routes don't yet. This section is the contract the frontend is built against (`src/services/eventsApi.js`). Keep the field names and the error keys when building the routes.
+
 ### Event object
+
+This is `Event.to_dict()`:
 
 ```json
 {
-  "id": 7,
-  "name": "Hack Night",
-  "category": "Technology",
-  "description": "Build something in one evening.",
-  "start_date": "2026-12-20",
-  "start_time": "18:00",
-  "venue": "Main Auditorium",
+  "id": 5,
+  "title": "KU Hackathon 2026",
+  "category": "Tech",
+  "description": "A 24-hour hackathon to build a solution for a campus problem.",
+  "start_at": "2026-12-08T09:00:00Z",
+  "venue": "KU Main Auditorium",
   "city": "Nairobi",
-  "price": 0,
   "image_url": null,
-  "university": "Strathmore University",
-  "club_id": 1,
-  "club": { "id": 1, "name": "Strathmore Tech Society" },
-  "created_at": "2026-11-26T09:00:00Z"
+  "price_kes": 0,
+  "capacity": 150,
+  "club_id": 5,
+  "university_id": 3,
+  "club": { "id": 5, "name": "KU Tech Club", "logo_url": null },
+  "university": { "id": 3, "name": "Kenyatta University", "short_name": "KU" },
+  "created_at": "2026-11-29T17:15:00Z"
 }
 ```
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `name` | string | Required, 1–120 characters |
-| `category` | string | Required: `Academic`, `Arts & Culture`, `Career`, `Community`, `Sports`, `Technology`, `Social` |
-| `description` | string | Required |
-| `start_date` | string `YYYY-MM-DD` | Required, today or later |
-| `start_time` | string `HH:MM` or null | Optional |
-| `venue` | string | Required |
-| `city` | string | Required |
-| `price` | number | Optional, default 0, must be ≥ 0 (KES) |
+| `title` | string | Required, up to 200 characters |
+| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine). |
+| `venue` | string | Required, up to 200 characters |
+| `club_id` | integer | Required, an existing club |
+| `university` / `university_id` | string / integer | Optional; the event takes its club's university. If sent, it must be the club's university, otherwise `400` under `club_id`. |
+| `category` | string or null | Optional, up to 50 characters. Seed data uses `Tech`, `Arts`, `Business`, `Music`, `Sports`. |
+| `description` | string or null | Optional |
+| `city` | string or null | Optional, up to 100 characters |
+| `price_kes` | integer | Optional, default `0` (free), must be ≥ 0 |
+| `capacity` | integer or null | Optional, must be ≥ 0 |
 | `image_url` | string or null | Optional, `http(s)://` URL |
-| `club_id` | integer | Required, must be an existing club |
-| `university` | string | Required, must equal the club's university |
 
 ### GET /api/events
 
@@ -138,53 +261,75 @@ List events, soonest first.
 
 | Query | Description |
 | --- | --- |
-| `q` | Search name, description and venue (case-insensitive) |
-| `university` | Only events at this university |
+| `q` | Search title, description and venue (not case-sensitive) |
+| `university` | Only events at this university (name or id) |
 | `club_id` | Only events hosted by this club |
 
 `200 OK`: an array of event objects.
 
 ### GET /api/events/&lt;id&gt;
 
-`200 OK`: an event object. `404` if it does not exist.
+`200 OK`: an event object. `404` `Event not found.`
 
 ### POST /api/events
 
+What the Create Event form sends:
+
 ```json
 {
-  "name": "Hack Night",
-  "category": "Technology",
-  "description": "Build something in one evening.",
-  "start_date": "2026-12-20",
-  "start_time": "18:00",
-  "venue": "Main Auditorium",
+  "title": "Code & Coffee",
+  "category": "Tech",
+  "description": "Morning coding session.",
+  "start_at": "2026-12-21T09:30",
+  "venue": "KU Library",
   "city": "Nairobi",
-  "price": 0,
+  "price_kes": 0,
   "image_url": null,
-  "university": "Strathmore University",
-  "club_id": 1
+  "club_id": 5,
+  "university": "Kenyatta University"
 }
 ```
 
 `201 Created`: the new event object.
 
-`400 Bad Request`:
+`400` example:
 
 ```json
 {
-  "errors": {
-    "start_date": "Date must be today or later.",
-    "club_id": "This club belongs to Kenyatta University, not Strathmore University."
+  "error": {
+    "status": 400,
+    "message": "Please fix the highlighted fields.",
+    "fields": {
+      "title": "Title is required.",
+      "start_at": "Enter a valid date and time.",
+      "club_id": "This club is at a different university."
+    }
   }
 }
 ```
 
+The form shows `title`, `start_at`, `venue`, `city`, `category`, `description`, `price_kes`, `image_url`, `club_id` and `university` errors next to the matching input.
+
 ### PATCH /api/events/&lt;id&gt;
 
-Send only the fields to change. Same rules as POST; if `club_id` or `university` changes, they must still match.
-
-`200 OK`: the updated event. `400` with field errors, `404` if not found.
+Send only the fields to change; same rules as POST. If `club_id` changes, `university_id` follows the new club. `200 OK`, `400`, or `404`.
 
 ### DELETE /api/events/&lt;id&gt;
 
-`204 No Content`. `404` if not found.
+`204 No Content`. Also removes the event from Saved Events (`saved_entries` cascade). `404` if not found.
+
+---
+
+## Featured (optional)
+
+### GET /api/featured?city=&country=&size=
+
+Featured events from Ticketmaster. The key stays on the server (`TICKETMASTER_API_KEY`). Results are cached for 10 minutes.
+
+| Query | Description |
+| --- | --- |
+| `city` | e.g. `Nairobi` |
+| `country` | Two-letter code, e.g. `KE` |
+| `size` | `1`–`20`, default `6` |
+
+`200 OK`: `{"events": [...], "count": 6}`. `400` if `size` is out of range. `503` if no key is set or Ticketmaster is down.
