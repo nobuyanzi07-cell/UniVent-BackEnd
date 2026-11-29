@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.extensions import db
-from app.models import Club, Event, University
+from app.models import Club, Event, University, User
 
 
 def _future(days=30, hour=18):
@@ -60,7 +60,7 @@ def setup(app):
     ku = _get_or_create(University, {"short_name": "KU"}, name="Kenyatta University")
     tech = _get_or_create(
         Club,
-        {"description": "Code."},
+        {"description": "Code.", "owner_id": User.query.first().id},
         name="Events Test Tech Society",
         university_id=strath.id,
     )
@@ -102,6 +102,7 @@ def make_event(setup, title="Hack Night", days=30, club="tech", **fields):
         city="Nairobi",
         price_kes=0,
         club_id=club_row.id,
+        created_by=User.query.first().id,
         university_id=club_row.university_id,
         **fields,
     )
