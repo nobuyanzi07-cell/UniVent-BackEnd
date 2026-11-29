@@ -1,337 +1,147 @@
-# UniVent API
+def sub(old, new):
+    text = open(path).read()
+    if new in text:
+        print("already done:", old.strip().splitlines()[0][:50])
+        return
+    assert text.count(old) == 1, f"expected one match for:\n{old}"
+    open(path, "w").write(text.replace(old, new))
 
-The Flask REST API behind the UniVent React app.
+# ---- overview table ----
+sub("| [Universities](#universities) |",
+    "| [Authentication](#authentication) | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` | Built |\n"
+    "| [Universities](#universities) |")
+sub("| [Featured](#featured-optional) |",
+    "| [Saved events](#saved-events) | `GET`, `POST`, `DELETE /api/me/saved` | Built |\n"
+    "| [Featured](#featured-optional) |")
 
-- **Base URL:** `http://localhost:5000` locally. In production, the Render URL (the frontend's `VITE_API_URL`).
-- **Format:** JSON in and out. Field names are `snake_case`.
-- **Timestamps:** `YYYY-MM-DDTHH:MM:SSZ`, e.g. `2026-12-08T09:00:00Z`. Event times are Nairobi wall-clock time (the `Z` is added on output; the frontend reads the text as is).
+# ---- Authentication section ----
+AUTH = '''## Authentication
 
-| Resource | Endpoints | Status |
-| --- | --- | --- |
-| [Health](#health) | `GET /api/health` | Built |
-| [Universities](#universities) | `GET /api/universities` | Built |
-| [Clubs](#clubs) | `GET`, `POST`, `PATCH`, `DELETE /api/clubs` | Built |
-| [Events](#events) | `GET`, `POST`, `PATCH`, `DELETE /api/events` | Built |
-| [Featured](#featured-optional) | `GET /api/featured` | Built, optional |
+Accounts use **JWT bearer tokens**. Register or log in to get a token, then send it on protected requests:
 
----
+Authorization: Bearer <token>
 
-## Errors
 
-Every error has the same shape (`app/errors.py`):
+Tokens last 7 days. Password rules: at least 8 characters. Emails are stored lower-case and must be unique.
+
+| Situation | Response |
+| --- | --- |
+| No token, or an invalid or expired one, on a protected route | `401` `{"error": {"status": 401, "message": "Log in to continue."}}` |
+| Logged in, but not allowed to change that club or event | `403` `{"error": {"status": 403, "message": "Only the club's owner can do that."}}` |
+
+### User object
 
 ```json
 {
-  "error": {
-    "status": 400,
-    "message": "Please fix the highlighted fields.",
-    "fields": {
-      "contact_email": "Enter a valid email address.",
-      "description": "Description is required.",
-      "university": "Choose a supported university."
-    }
-  }
+  "id": 1,
+  "name": "Nathan",
+  "email": "nathan@example.com",
+  "university_id": null,
+  "university": null,
+  "created_at": "2026-11-30T09:00:00Z"
 }
 ```
 
-- `fields` is only present on validation errors. Each key is the **request field name**, so the frontend can show the message next to that input.
-- Raise errors with `ApiError(status, message, fields)`; don't build error JSON by hand.
+The password hash is never returned.
 
-| Status | When | Example `message` |
+### POST /api/auth/register
+
+Creates an account and logs it in.
+
+| Field | Type | Rules |
 | --- | --- | --- |
-| 400 | Validation failed (with `fields`) | `Please fix the highlighted fields.` |
-| 400 | Body is not a JSON object | `Request body must be a JSON object.` |
-| 404 | Unknown id or route | `Club not found.` |
-| 409 | Conflict | `Club still has events.` |
-| 500 | Unexpected server error | `Something went wrong on the server.` |
-| 503 | Database down (`/api/health`) or Ticketmaster unavailable (`/api/featured`) | |
+| `name` | string | Required, up to 100 characters |
+| `email` | string | Required, a valid email, unique |
+| `password` | string | Required, at least 8 characters |
+| `university_id` | integer | Optional, an existing university |
+
+**201** `{ "token": "<jwt>", "user": { ...user object } }`
+**400** field errors, e.g. `{"fields": {"password": "Password must be at least 8 characters."}}`
+**409** the email is already registered: `{"fields": {"email": "An account with this email already exists."}}`
+
+### POST /api/auth/login
+
+Body: `{ "email": "...", "password": "..." }`
+
+**200** `{ "token": "<jwt>", "user": { ...user object } }`
+**401** `Invalid email or password.` (the same message for a wrong password and an unknown email)
+
+### GET /api/auth/me
+
+Needs a token. **200** returns the user object for the token's owner.
+
+### Who can do what
+
+| Action | Who |
+| --- | --- |
+| Read universities, clubs, events | Anyone |
+| Create a club | Any logged-in user (they become its `owner_id`) |
+| Edit or delete a club | The club's owner |
+| Create an event | Any logged-in user (recorded as `created_by`) |
+| Edit or delete an event | The event's creator, or the owner of the event's club |
+| Saved events | Each user sees and changes only their own |
+
+Clubs and events that existed before accounts (the seed data) have no owner, so nobody can edit or delete them.
+
+Clubs include `owner_id`. Events include `created_by`, and the embedded `club` includes `owner_id`.
 
 ---
 
-## Health
+'''
+sub("## Health\n", AUTH + "## Health\n")
 
-### GET /api/health
+# ---- Saved events section ----
+SAVED = '''## Saved events
 
-```json
-{ "status": "ok", "database": "ok" }
-```
+The logged-in user's own list. All three endpoints need a token.
 
-`503` with `{"status": "degraded", "database": "unavailable"}` if the database can't be reached. Render uses this as its health check.
+### GET /api/me/saved
 
----
-
-## Universities
-
-Reference data, created by `seed.py` from `app/constants.py`. There are no write endpoints.
-
-### University object
-
-```json
-{ "id": 3, "name": "Kenyatta University", "short_name": "KU" }
-```
-
-### GET /api/universities
-
-All universities, sorted by name. The frontend uses this to fill the University dropdowns.
-
-`200 OK`
+**200** a list, newest first:
 
 ```json
 [
-  { "id": 4, "name": "Jomo Kenyatta University of Agriculture and Technology", "short_name": "JKUAT" },
-  { "id": 3, "name": "Kenyatta University", "short_name": "KU" }
+  {
+    "id": 4,
+    "user_id": 1,
+    "event_id": 7,
+    "created_at": "2026-11-30T09:12:00Z",
+    "event": { "...": "the full event object" }
+  }
 ]
 ```
 
----
+### POST /api/me/saved
 
-## Clubs
+Body: `{ "event_id": 7 }`
 
-`app/routes/clubs.py`. A club belongs to one university and has many events.
+**201** the saved entry. **200** if it was already saved (saving twice is harmless).
+**400** `event_id` missing or not a number. **404** `Event not found.`
 
-### Club object
+### DELETE /api/me/saved/&lt;event_id&gt;
 
-```json
-{
-  "id": 5,
-  "name": "KU Tech Club",
-  "university": "Kenyatta University",
-  "university_id": 3,
-  "description": "Coding, hackathons and tech talks.",
-  "contact_email": "tech@ku.example",
-  "logo_url": null,
-  "created_at": "2026-11-29T17:15:00Z"
-}
-```
+**204** removed. **404** if that event wasn't in the caller's saved list.
 
-| Field | Type | Rules |
-| --- | --- | --- |
-| `name` | string | Required, up to 100 characters. Unique within a university (not case-sensitive). |
-| `university` / `university_id` | string / integer | Required. Send **either** the university's name (`university`) **or** its id (`university_id`). Errors for both come back under `university`. |
-| `description` | string | Required |
-| `contact_email` | string or null | Optional, must look like an email |
-| `logo_url` | string or null | Optional, must start with `http://` or `https://` |
-
-Responses always include both `university` (the name) and `university_id`.
-
-### GET /api/clubs
-
-List clubs, sorted by name.
-
-| Query | Description |
-| --- | --- |
-| `university` | Only clubs at this university. Accepts the **name** or the **id**. |
-
-```http
-GET /api/clubs?university=Kenyatta%20University
-GET /api/clubs?university=3
-```
-
-`200 OK`: an array of club objects.
-
-### GET /api/clubs/&lt;id&gt;
-
-`200 OK`: the club object plus its events (without the nested `club` and `university` objects):
-
-```json
-{
-  "id": 5,
-  "name": "KU Tech Club",
-  "university": "Kenyatta University",
-  "university_id": 3,
-  "description": "Coding, hackathons and tech talks.",
-  "contact_email": "tech@ku.example",
-  "logo_url": null,
-  "created_at": "2026-11-29T17:15:00Z",
-  "events": [
-    {
-      "id": 5,
-      "title": "KU Hackathon 2026",
-      "category": "Tech",
-      "description": "A 24-hour hackathon to build a solution for a campus problem.",
-      "start_at": "2026-12-08T09:00:00Z",
-      "venue": "KU Main Auditorium",
-      "city": "Nairobi",
-      "image_url": null,
-      "price_kes": 0,
-      "capacity": 150,
-      "club_id": 5,
-      "university_id": 3,
-      "created_at": "2026-11-29T17:15:00Z"
-    }
-  ]
-}
-```
-
-`404` `Club not found.`
-
-### POST /api/clubs
-
-```json
-{
-  "name": "KU Chess Club",
-  "university": "Kenyatta University",
-  "description": "Weekly chess.",
-  "contact_email": null,
-  "logo_url": null
-}
-```
-
-`201 Created`: the new club object.
-
-`400` example (duplicate name, unknown university):
-
-```json
-{
-  "error": {
-    "status": 400,
-    "message": "Please fix the highlighted fields.",
-    "fields": {
-      "name": "A club with this name already exists at this university.",
-      "university": "Choose a supported university."
-    }
-  }
-}
-```
-
-### PATCH /api/clubs/&lt;id&gt;
-
-Send only the fields to change; the same rules as POST apply to the fields you send.
-
-A club that has events can't move to another university, because an event's university must match its club's:
-
-```json
-{ "error": { "status": 400, "message": "Please fix the highlighted fields.",
-  "fields": { "university": "Move or delete this club's events before changing its university." } } }
-```
-
-`200 OK`: the updated club. `400` with `fields`. `404` if not found.
-
-### DELETE /api/clubs/&lt;id&gt;
-
-`204 No Content`. `404` if not found. `409` `Club still has events.` while the club has any events.
-
-> **Times.** `start_at` is Nairobi local time (EAT, UTC+3), sent as `YYYY-MM-DDTHH:MM:SSZ`. The `Z` is a formatting quirk, not UTC. Display the value as-is and don't parse it as a UTC `Date`, or times will shift by 3 hours.
+Deleting an event removes it from everyone's saved lists.
 
 ---
 
-## Events
+'''
+sub("## Featured (optional)\n", SAVED + "## Featured (optional)\n")
 
-> **Status: built** (`app/routes/events.py`). The frontend uses it through `src/services/eventsApi.js`.
-
-### Event object
-
-This is `Event.to_dict()`:
-
-```json
-{
-  "id": 5,
-  "title": "KU Hackathon 2026",
-  "category": "Tech",
-  "description": "A 24-hour hackathon to build a solution for a campus problem.",
-  "start_at": "2026-12-08T09:00:00Z",
-  "venue": "KU Main Auditorium",
-  "city": "Nairobi",
-  "image_url": null,
-  "price_kes": 0,
-  "capacity": 150,
-  "club_id": 5,
-  "university_id": 3,
-  "club": { "id": 5, "name": "KU Tech Club", "logo_url": null },
-  "university": { "id": 3, "name": "Kenyatta University", "short_name": "KU" },
-  "created_at": "2026-11-29T17:15:00Z"
-}
-```
-
-| Field | Type | Rules |
-| --- | --- | --- |
-| `title` | string | Required, up to 200 characters |
-| `category` | string | Required: `Academic`, `Arts`, `Business`, `Career`, `Community`, `Music`, `Social`, `Sports`, `Tech` |
-| `description` | string | Required |
-| `start_at` | string | Required. `YYYY-MM-DDTHH:MM` (seconds and a trailing `Z` are fine), or `YYYY-MM-DD` for midnight. Nairobi time (EAT, UTC+3). Must be today or later. An existing event may keep a past date while its other fields are edited. |
-| `venue` | string | Required, up to 200 characters |
-| `city` | string | Required, up to 100 characters |
-| `price_kes` | integer | Optional, default `0` (free), whole number ≥ 0 |
-| `capacity` | integer or null | Optional, whole number ≥ 0 |
-| `image_url` | string or null | Optional, `http(s)://` URL |
-| `club_id` | integer | Required, an existing club |
-| `university` / `university_id` | string / integer | Optional; the event takes its club's university. If sent, it must be the club's university, otherwise `400` under `club_id`. |
-
-### GET /api/events
-
-List events, soonest first.
-
-| Query | Description |
-| --- | --- |
-| `q` | Search title, description and venue (not case-sensitive) |
-| `university` | Only events at this university (name or id) |
-| `club_id` | Only events hosted by this club |
-
-`200 OK`: an array of event objects.
-
-### GET /api/events/&lt;id&gt;
-
-`200 OK`: an event object. `404` `Event not found.`
-
-### POST /api/events
-
-What the Create Event form sends:
-
-```json
-{
-  "title": "Code & Coffee",
-  "category": "Tech",
-  "description": "Morning coding session.",
-  "start_at": "2026-12-21T09:30",
-  "venue": "KU Library",
-  "city": "Nairobi",
-  "price_kes": 0,
-  "image_url": null,
-  "club_id": 5,
-  "university": "Kenyatta University"
-}
-```
-
-`201 Created`: the new event object.
-
-`400` example:
-
-```json
-{
-  "error": {
-    "status": 400,
-    "message": "Please fix the highlighted fields.",
-    "fields": {
-      "title": "Title is required.",
-      "start_at": "Date must be today or later.",
-      "club_id": "This club belongs to Kenyatta University, not Strathmore University."
-    }
-  }
-}
-```
-
-The form shows `title`, `start_at`, `venue`, `city`, `category`, `description`, `price_kes`, `image_url`, `club_id` and `university` errors next to the matching input.
-
-### PATCH /api/events/&lt;id&gt;
-
-Send only the fields to change; same rules as POST. If `club_id` changes, `university_id` follows the new club. `200 OK`, `400`, or `404`.
-
-### DELETE /api/events/&lt;id&gt;
-
-`204 No Content`. Also removes the event from Saved Events (`saved_entries` cascade). `404` if not found.
-
----
-
-## Featured (optional)
-
-### GET /api/featured?city=&country=&size=
-
-Featured events from Ticketmaster. The key stays on the server (`TICKETMASTER_API_KEY`). Results are cached for 10 minutes.
-
-| Query | Description |
-| --- | --- |
-| `city` | e.g. `Nairobi` |
-| `country` | Two-letter code, e.g. `KE` |
-| `size` | `1`–`20`, default `6` |
-
-`200 OK`: `{"events": [...], "count": 6}`. `400` if `size` is out of range. `503` if no key is set or Ticketmaster is down.
+# ---- login notes on the write endpoints ----
+sub("### POST /api/clubs\n",
+    "### POST /api/clubs\n\n**Login required.** The creator becomes the club's `owner_id`.\n")
+sub("### PATCH /api/clubs/&lt;id&gt;\n",
+    "### PATCH /api/clubs/&lt;id&gt;\n\n**Login required; club owner only** (`403` otherwise).\n")
+sub("### DELETE /api/clubs/&lt;id&gt;\n",
+    "### DELETE /api/clubs/&lt;id&gt;\n\n**Login required; club owner only** (`403` otherwise).\n")
+sub("### POST /api/events\n",
+    "### POST /api/events\n\n**Login required.** The creator is recorded as `created_by`.\n")
+sub("### PATCH /api/events/&lt;id&gt;\n",
+    "### PATCH /api/events/&lt;id&gt;\n\n**Login required; the event's creator or its club's owner** (`403` otherwise).\n")
+sub("### DELETE /api/events/&lt;id&gt;\n",
+    "### DELETE /api/events/&lt;id&gt;\n\n**Login required; the event's creator or its club's owner** (`403` otherwise).\n")
+print("done")
+PYEOF
+git add docs/API.md && git commit -m "docs: authentication, ownership and saved events in API.md" && git push -u origin docs/api-auth
