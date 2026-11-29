@@ -8,8 +8,8 @@ import os
 from flask import Flask, jsonify
 
 from .config import config_by_name
-from .errors import register_error_handlers
-from .extensions import cors, db, migrate
+from .errors import error_response, register_error_handlers
+from .extensions import cors, db, jwt, migrate
 
 
 def create_app(config_name=None):
@@ -23,11 +23,12 @@ def create_app(config_name=None):
     # Extensions
     db.init_app(app)
     migrate.init_app(app, db)
+    jwt.init_app(app)
     cors.init_app(
         app,
         resources={r"/api/*": {"origins": app.config["FRONTEND_URLS"]}},
         methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     # Load the models so migrations can see every table
@@ -40,6 +41,19 @@ def create_app(config_name=None):
         app.register_blueprint(blueprint)
 
     register_error_handlers(app)
+
+    # Token problems use the same JSON error shape as everything else.
+    @jwt.unauthorized_loader
+    def missing_token(reason):
+        return error_response(401, "Log in to continue.")
+
+    @jwt.invalid_token_loader
+    def bad_token(reason):
+        return error_response(401, "Your session is invalid. Please log in again.")
+
+    @jwt.expired_token_loader
+    def expired_token(header, payload):
+        return error_response(401, "Your session has expired. Please log in again.")
 
     @app.get("/")
     def index():

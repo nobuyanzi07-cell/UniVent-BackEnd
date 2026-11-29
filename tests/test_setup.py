@@ -35,7 +35,7 @@ def test_cors_blocks_other_sites(client):
 
 def test_render_database_url_is_fixed(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgres://user:pw@host/db")
-    assert _database_url("sqlite://") == "postgresql://user:pw@host/db"
+    assert _database_url("sqlite://") == "postgresql+psycopg2://user:pw@host/db"
 
 
 def test_unknown_config_name_fails_loudly():

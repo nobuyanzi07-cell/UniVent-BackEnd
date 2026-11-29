@@ -1,5 +1,6 @@
 """App settings, read from environment variables (.env locally, Render in production)."""
 import os
+from datetime import timedelta
 
 from dotenv import load_dotenv
 
@@ -24,6 +25,11 @@ def _frontend_urls():
 
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-secret")
+    # Falls back to SECRET_KEY, so Render needs no extra setting.
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or os.getenv(
+        "SECRET_KEY", "dev-only-secret-key-not-for-production-use"
+    )
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=7)
     SQLALCHEMY_DATABASE_URI = _database_url("sqlite:///univent.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     FRONTEND_URLS = _frontend_urls()
@@ -41,6 +47,7 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     TICKETMASTER_API_KEY = "test-key"
     FRONTEND_URLS = ["http://localhost:5173"]
+    JWT_SECRET_KEY = "test-secret-key-that-is-long-enough-for-hs256"
 
 
 class ProductionConfig(Config):
